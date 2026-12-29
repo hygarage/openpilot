@@ -1925,7 +1925,7 @@ class ClusterUiRenderer:
         names = getattr(self, "_other_vehicle_names", ())
         if name in names:
             index = names.index(name)
-            self._set_other_paint(index, None)
+            self._set_other_paint(index, (18, 20, 24) if name == "staria" else None)  # staria-patch: black ego Staria
             return self._other_vehicle_models[index], name
         return self._park_vehicle_model, "ev6"
 
