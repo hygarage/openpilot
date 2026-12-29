@@ -3523,6 +3523,11 @@ class CarState(CarStateBase):
 
     gear = cp.vl[self.gear_msg_canfd]["GEAR"] if not self.use_accelerator else 0 if self.accelerator is None else self.accelerator["GEAR"]
     ret.gearShifter = self.parse_gear_shifter(self.shifter_values.get(gear))
+    # Staria semi-auto (manual) mode: GEAR_ALT reports GEAR=0 (same as park) with bit 35 set.
+    if self.gear_msg_canfd == "GEAR_ALT" and gear == 0:
+      gear_alt_dat = cp.dat.get(64, b"")
+      if len(gear_alt_dat) > 4 and gear_alt_dat[4] & 0x08:
+        ret.gearShifter = GearShifter.drive
 
     if self.TPMS:
       tpms_unit = cp.vl["TPMS"]["UNIT"] * 0.725 if int(cp.vl["TPMS"]["UNIT"]) > 0 else 1.
