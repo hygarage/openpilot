@@ -1,0 +1,27 @@
+name: Sync carrot-wip into staria-patch
+
+on:
+  schedule:
+    # Every 3 days (day-of-month 1,4,7,...) at 03:00 UTC
+    - cron: '0 3 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: staria-patch
+          fetch-depth: 0
+      - name: Merge upstream carrot-wip
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/ajouatom/openpilot.git
+          git fetch upstream carrot-wip
+          git merge --no-edit upstream/carrot-wip
+          git push origin staria-patch
