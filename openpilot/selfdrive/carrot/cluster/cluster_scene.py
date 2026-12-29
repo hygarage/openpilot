@@ -46,6 +46,7 @@ from cluster_config import (
     cluster_camera_view_is_road_camera,
 )
 from cluster_models import (
+    BSD_OEM_COLOR,
     ClusterUiState,
     DetectedVehicle,
     LaneMarking,
@@ -53,6 +54,7 @@ from cluster_models import (
     RadarPoint,
     RADAR_CROSS_TRAFFIC_MIN_LATERAL_SPEED_MPS,
     RADAR_MOVING_VEHICLE_MIN_SPEED_KPH,
+    blindspot_source_color,
     radar_position_is_zero,
 )
 from cluster_utils import clamp, darken, lighten, smoothstep
@@ -3561,6 +3563,31 @@ def bsd_lane_marking_offsets(state: ClusterUiState) -> tuple[float, ...]:
     return _blocked_offsets(state, state.left_blindspot, state.right_blindspot)
 
 
+def bsd_lane_marking_colors(
+    state: ClusterUiState,
+) -> tuple[tuple[float, tuple[int, int, int]], ...]:
+    """Lane-marking offset -> BSD source color, per side.
+
+    OEM only gold, ONNX only blue, both pink (comma onroad colors, see
+    cluster_models). A side with only the combined flag set falls back to
+    OEM gold.
+    """
+    entries: list[tuple[float, tuple[int, int, int]]] = []
+    for side, combined in enumerate((state.left_blindspot, state.right_blindspot)):
+        oem = bool(state.blindspot_oem[side])
+        onnx = bool(state.blindspot_onnx[side])
+        if not oem and not onnx:
+            oem = bool(combined)
+        if not (combined or oem or onnx):
+            continue
+        color = blindspot_source_color(oem, onnx) or BSD_OEM_COLOR
+        entries.extend(
+            (offset, color)
+            for offset in _blocked_offsets(state, side == 0, side == 1)
+        )
+    return tuple(entries)
+
+
 def _blocked_offsets(state: ClusterUiState, left: bool, right: bool) -> tuple[float, ...]:
     offsets: list[float] = []
     if left:
@@ -3582,11 +3609,15 @@ def _blocked_offsets(state: ClusterUiState, left: bool, right: bool) -> tuple[fl
 
 def lane_marking_color_for_state(
     marking: LaneMarking,
-    bsd_marking_offsets: tuple[float, ...],
+    bsd_markings: tuple[tuple[float, tuple[int, int, int]], ...] | tuple[float, ...],
     corner_offsets: tuple[float, ...] = (),
 ) -> tuple[int, int, int]:
-    if any(abs(marking.offset - offset) <= BSD_LANE_MARKING_MATCH_TOLERANCE for offset in bsd_marking_offsets):
-        return RED
+    for entry in bsd_markings:
+        # Plain offsets are the legacy form and keep the old red; colored
+        # entries from bsd_lane_marking_colors carry the BSD source color.
+        offset, color = entry if isinstance(entry, tuple) else (entry, RED)
+        if abs(marking.offset - offset) <= BSD_LANE_MARKING_MATCH_TOLERANCE:
+            return color
     if any(abs(marking.offset - offset) <= BSD_LANE_MARKING_MATCH_TOLERANCE for offset in corner_offsets):
         return (255, 134, 28)
     return marking.color
@@ -3626,6 +3657,8 @@ SCENE_STATE_FIELDS = (
     "extra_right_lane_visible",
     "left_blindspot",
     "right_blindspot",
+    "blindspot_oem",
+    "blindspot_onnx",
     "corner_blocked",
     "lfa_active",
     "model_path",
@@ -3759,7 +3792,7 @@ def build_cluster_scene(
     lane_offset_ms = 0.0
     lane_collect_ms = 0.0
     # USB uses the driving panel edges for BSD. Do not double-mark a blocked side.
-    bsd_marking_offsets = () if usb_drive else bsd_lane_marking_offsets(state)
+    bsd_markings = () if usb_drive else bsd_lane_marking_colors(state)
     left, right = state.corner_blocked
     corner_offsets = _blocked_offsets(state, left and not state.left_blindspot, right and not state.right_blindspot)
     for marking in state.lanes:
@@ -3773,7 +3806,7 @@ def build_cluster_scene(
             ),
             (
                 marking.width,
-                rgba(lane_marking_color_for_state(marking, bsd_marking_offsets, corner_offsets)),
+                rgba(lane_marking_color_for_state(marking, bsd_markings, corner_offsets)),
                 LANE_MARKING_HEIGHT_M,
             ),
         )

@@ -1074,13 +1074,30 @@ def test_corner_radar_detail_mode_still_obeys_display_budget() -> None:
 
 def test_corner_warning_is_per_side_and_does_not_replace_bsd():
   state = _cluster_state(left_blindspot=True, corner_blocked=(True, True))
-  bsd = cluster_scene.bsd_lane_marking_offsets(state)
+  bsd = cluster_scene.bsd_lane_marking_colors(state)
   corner = cluster_scene._blocked_offsets(state, *state.corner_blocked)
-  assert cluster_scene.lane_marking_color_for_state(LaneMarking(-0.5), bsd, corner) == cluster_scene.RED
+  # Combined-only BSD (no split sources) falls back to the OEM gold.
+  assert cluster_scene.lane_marking_color_for_state(LaneMarking(-0.5), bsd, corner) == (255, 215, 0)
   assert cluster_scene.lane_marking_color_for_state(LaneMarking(0.5), bsd, corner) == (255, 134, 28)
   far = LaneMarking(1.5)
   assert cluster_scene.lane_marking_color_for_state(far, bsd, corner) == far.color
   assert "corner_blocked" in SCENE_STATE_FIELDS
+
+
+@pytest.mark.parametrize(("oem", "onnx", "color"), [
+  ((True, False), (False, False), (255, 215, 0)),   # OEM only: gold
+  ((False, False), (True, False), (64, 156, 255)),  # ONNX only: blue
+  ((True, False), (True, False), (255, 128, 128)),  # both: pink
+])
+def test_bsd_lane_marking_color_matches_blindspot_source(oem, onnx, color):
+  state = _cluster_state(left_blindspot=True, blindspot_oem=oem, blindspot_onnx=onnx)
+  bsd = cluster_scene.bsd_lane_marking_colors(state)
+  assert cluster_scene.lane_marking_color_for_state(LaneMarking(-0.5), bsd) == color
+  assert "blindspot_oem" in SCENE_STATE_FIELDS
+  assert "blindspot_onnx" in SCENE_STATE_FIELDS
+  assert cluster_scene_state_key(state) != cluster_scene_state_key(
+    replace(state, blindspot_onnx=(not onnx[0], onnx[1])),
+  )
 
 
 def test_usb_drive_layout_needs_fonts_and_a_forward_gear():

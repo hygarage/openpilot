@@ -4,6 +4,7 @@ from dataclasses import replace
 import time
 
 import cluster_renderer as cr
+from cluster_models import BSD_OEM_COLOR, blindspot_side_sources, blindspot_source_color
 from cluster_renderer import rl, rl_color
 
 WHITE = (247, 245, 242)
@@ -86,10 +87,12 @@ def renderer_for(base, *, live=False):
         def _draw_side_warnings(self, state):
             # Keep the warning on the driving panel even when its map swaps sides.
             width = cr.NAVI_LIVE_PANEL_X
-            for i, active in enumerate((state.left_blindspot, state.right_blindspot)):
-                if not active:
+            for i, combined in enumerate((state.left_blindspot, state.right_blindspot)):
+                # Comma onroad BSD source colors: OEM gold, ONNX blue, both pink.
+                color = blindspot_source_color(*blindspot_side_sources(state, i))
+                if not combined and color is None:
                     continue
-                color = DANGER if state.blindspot_confirmed[i] else GOLD
+                color = color or BSD_OEM_COLOR
                 bright, clear = rl_color(color, 155), rl_color(color, 0)
                 rl.draw_rectangle_gradient_h(width - 48 if i else 0, 0, 48, cr.DESIGN_HEIGHT,
                                              clear if i else bright, bright if i else clear)

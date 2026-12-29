@@ -48,6 +48,7 @@ from cluster_models import (
     RouteOverlay,
     TpmsInfo,
     TripReportState,
+    blindspot_source_tuples,
     radar_position_is_zero,
 )
 from cluster_trip_report import TripReportTracker
@@ -604,6 +605,8 @@ class RouteReplayFrame:
     disk_used_percent: float | None = None
     alert: ClusterAlert | None = None
     car_fingerprint: str = ""
+    blindspot_oem: tuple[bool, bool] = (False, False)
+    blindspot_onnx: tuple[bool, bool] = (False, False)
 
 
 @dataclass
@@ -1719,6 +1722,15 @@ class RouteLogParser:
         right_signal = bool(safe_get(car_state, "rightBlinker", False))
         left_blindspot = bool(safe_get(car_state, "leftBlindspot", False))
         right_blindspot = bool(safe_get(car_state, "rightBlindspot", False))
+        blindspot_oem, blindspot_onnx = blindspot_source_tuples(
+            bool(safe_get(car_state, "blindspotSplitSourcesValid", False)),
+            bool(safe_get(car_state, "leftBlindspotOem", False)),
+            bool(safe_get(car_state, "rightBlindspotOem", False)),
+            bool(safe_get(car_state, "leftBlindspotOnnx", False)),
+            bool(safe_get(car_state, "rightBlindspotOnnx", False)),
+            left_blindspot,
+            right_blindspot,
+        )
         observed_ego_lane_offset = 0.0
         if lane_values["center"] is not None:
             observed_ego_lane_offset = clamp(-lane_values["center"] / lane_values["width"], -1.25, 1.25)
@@ -1781,6 +1793,8 @@ class RouteLogParser:
             right_signal=right_signal,
             left_blindspot=left_blindspot,
             right_blindspot=right_blindspot,
+            blindspot_oem=blindspot_oem,
+            blindspot_onnx=blindspot_onnx,
             lane_width_m=lane_values["width"],
             lane_center_offset_m=lane_values["center"],
             left_lane_offset=lane_values["left_offset"],
@@ -3760,6 +3774,8 @@ def frame_to_state(frame: RouteReplayFrame) -> ClusterUiState:
         right_signal=frame.right_signal,
         left_blindspot=frame.left_blindspot,
         right_blindspot=frame.right_blindspot,
+        blindspot_oem=frame.blindspot_oem,
+        blindspot_onnx=frame.blindspot_onnx,
         lane_change=frame.lane_change,
         lane_change_phase=frame.lane_change_phase,
         lane_change_progress=frame.lane_change_progress,
@@ -3971,6 +3987,8 @@ def blend_frames(left: RouteReplayFrame, right: RouteReplayFrame, amount: float)
         right_signal=discrete.right_signal,
         left_blindspot=discrete.left_blindspot,
         right_blindspot=discrete.right_blindspot,
+        blindspot_oem=discrete.blindspot_oem,
+        blindspot_onnx=discrete.blindspot_onnx,
         lane_width_m=lerp(left.lane_width_m, right.lane_width_m),
         lane_center_offset_m=lerp_optional(left.lane_center_offset_m, right.lane_center_offset_m),
         left_lane_offset=lerp(left.left_lane_offset, right.left_lane_offset),

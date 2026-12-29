@@ -18,7 +18,7 @@ from cluster_live import (
   standby_state,
 )
 import cluster_live
-from cluster_models import ClusterAlert
+from cluster_models import ClusterAlert, blindspot_source_tuples
 
 
 @pytest.mark.parametrize(
@@ -463,3 +463,54 @@ def test_corner_warning_requires_fresh_drive_inputs_and_supports_old_messages():
   for gear in ("park", "reverse", "neutral"):
     sm["carState"].gearShifter = gear
     assert source._corner_blocked(10.1) == (False, False)
+
+
+def test_blindspot_source_tuples_split_and_fallback() -> None:
+  # Split sources valid: per-side OEM/ONNX pass through.
+  assert blindspot_source_tuples(True, True, False, False, True, True, True) == ((True, False), (False, True))
+  # Split sources invalid: combined value is treated as OEM.
+  assert blindspot_source_tuples(False, False, False, True, True, True, False) == ((True, False), (False, False))
+
+
+@pytest.mark.parametrize(
+  ("car_state_fields", "expected_oem", "expected_onnx"),
+  (
+    # ONNX only on the left, both sources on the right.
+    (
+      {
+        "blindspotSplitSourcesValid": True,
+        "leftBlindspot": True, "rightBlindspot": True,
+        "leftBlindspotOem": False, "rightBlindspotOem": True,
+        "leftBlindspotOnnx": True, "rightBlindspotOnnx": True,
+      },
+      (False, True),
+      (True, True),
+    ),
+    # No split sources: combined leftBlindspot falls back to OEM.
+    (
+      {"blindspotSplitSourcesValid": False, "leftBlindspot": True, "rightBlindspot": False},
+      (True, False),
+      (False, False),
+    ),
+  ),
+)
+def test_live_hud_state_fills_blindspot_sources(car_state_fields, expected_oem, expected_onnx) -> None:
+  source = object.__new__(OpenpilotLiveSource)
+  source._max_lateral_accel = 3.0
+  source._energy_gauge_label = "fuel"
+  source._carrot_navi_media = None
+  source._current_carrot_navi = lambda _now: None
+  car_state = SimpleNamespace(**car_state_fields)
+  source._service_data = lambda service: car_state if service == "carState" else None
+  source._service_alive = lambda _service: False
+  source._service_valid = lambda _service: False
+  state = replace(standby_state(), left_blindspot=True, right_blindspot=True)
+
+  decorated = source._with_live_hud_state(state)
+
+  assert decorated.blindspot_oem == expected_oem
+  assert decorated.blindspot_onnx == expected_onnx
+  assert decorated.blindspot_confirmed == (
+    expected_oem[0] and expected_onnx[0],
+    expected_oem[1] and expected_onnx[1],
+  )

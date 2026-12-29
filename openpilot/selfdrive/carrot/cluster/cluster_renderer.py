@@ -91,6 +91,8 @@ from cluster_models import (
     NaviTrafficLightInfo,
     RouteOverlay,
     TripReportState,
+    blindspot_side_sources,
+    blindspot_source_color,
 )
 from cluster_scene import (
     ClusterScene,
@@ -2370,11 +2372,14 @@ class ClusterUiRenderer:
         rl.rl_pop_matrix()
 
         steering_deg = float(getattr(state, "steering_angle_deg", None) or 0.0)
-        left_bsd = bool(getattr(state, "left_blindspot", False))
-        right_bsd = bool(getattr(state, "right_blindspot", False))
+        # BSD source colors match the comma onroad screen: OEM gold,
+        # ONNX blue, both pink (combined-only falls back to OEM gold).
+        left_bsd_color = blindspot_source_color(*blindspot_side_sources(state, 0))
+        right_bsd_color = blindspot_source_color(*blindspot_side_sources(state, 1))
+        left_bsd = left_bsd_color is not None
+        right_bsd = right_bsd_color is not None
         points = self.ev6_reverse_path(steering_deg)
         accent = colors["accent"]
-        warn = EV6_REVERSE_WARN
 
         camera = self._ev6_reverse_camera()
         sprite = getattr(self, "_ev6_reverse_sprite", None)
@@ -2404,14 +2409,14 @@ class ClusterUiRenderer:
                 a, b = side(point, -half_w - 0.05, 0.03), side(point, half_w + 0.05, 0.03)
                 quad(a, b, rl.Vector3(b.x + ahead_x, b.y + ahead_y, 0.03), rl.Vector3(a.x + ahead_x, a.y + ahead_y, 0.03),
                      rl.Color(*color, 235))
-            for active, sign in ((right_bsd, 1.0), (left_bsd, -1.0)):
-                if not active:
+            for bsd_color, sign in ((right_bsd_color, 1.0), (left_bsd_color, -1.0)):
+                if bsd_color is None:
                     continue
-                for i in range(6):  # amber band fading outward along that side of the car
+                for i in range(6):  # source-colored band fading outward along that side of the car
                     inner = sign * (1.15 + i * 0.12)
                     outer = sign * (1.27 + i * 0.12)
                     quad(rl.Vector3(inner, 2.2, 0.01), rl.Vector3(outer, 2.2, 0.01), rl.Vector3(outer, -2.5, 0.01),
-                         rl.Vector3(inner, -2.5, 0.01), rl.Color(*warn, int(170 * (1 - i / 6))))
+                         rl.Vector3(inner, -2.5, 0.01), rl.Color(*bsd_color, int(170 * (1 - i / 6))))
             if not sprite:
                 self._ev6_draw_reverse_car_model(state)  # fallback until the car image exists
         finally:
@@ -2453,9 +2458,12 @@ class ClusterUiRenderer:
             text(steer_text, x1, 110, 40, "text", "right")
             rl.draw_line_ex(rl.Vector2(x0, 150), rl.Vector2(x1, 150), 2, rl_color(colors["line"]))
             text("후측방" if korean else "Blind spot", x0, 200, 28, "muted")
-            for i, (label, active) in enumerate((("좌" if korean else "L", left_bsd), ("우" if korean else "R", right_bsd))):
+            for i, (label, active, bsd_color) in enumerate((
+                ("좌" if korean else "L", left_bsd, left_bsd_color),
+                ("우" if korean else "R", right_bsd, right_bsd_color),
+            )):
                 cx = 1700 + i * 130
-                rl.draw_circle(cx, 200, 14, rl_color(warn if active else colors["line"]))
+                rl.draw_circle(cx, 200, 14, rl_color(bsd_color if active and bsd_color else colors["line"]))
                 text(label, cx + 26, 200, 28, "text" if active else "muted")
             text("후방 카메라와 주변을 함께 확인하세요" if korean else "Check the rear camera and surroundings",
                  x0, 420, 24, "muted")

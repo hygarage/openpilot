@@ -19,6 +19,7 @@ from cluster_models import (
     NaviDebugInfo,
     NaviGuidanceImage,
     NaviTrafficLightInfo,
+    blindspot_source_tuples,
 )
 from cluster_navi import fresh_carrot_navi, parse_carrot_navi, resolve_navi_speed_limit
 from cluster_navi_source import NaviIpcMediaSource
@@ -495,15 +496,23 @@ class OpenpilotLiveSource:
                             vehicle_navi_active=bool(vehicle_navi_available and not external_nav_active),
                         )
 
+        blindspot_oem, blindspot_onnx = blindspot_source_tuples(
+            bool(safe_get(car_state, "blindspotSplitSourcesValid", False)),
+            bool(safe_get(car_state, "leftBlindspotOem", False)),
+            bool(safe_get(car_state, "rightBlindspotOem", False)),
+            bool(safe_get(car_state, "leftBlindspotOnnx", False)),
+            bool(safe_get(car_state, "rightBlindspotOnnx", False)),
+            bool(safe_get(car_state, "leftBlindspot", state.left_blindspot)),
+            bool(safe_get(car_state, "rightBlindspot", state.right_blindspot)),
+        )
+
         return replace(
             state,
             onroad=onroad,
             alert=self._live_cluster_alert(state.alert, onroad),
             corner_blocked=self._corner_blocked(now) if onroad else (False, False),
-            blindspot_confirmed=(
-                bool(safe_get(car_state, "leftBlindspotOem", False) and safe_get(car_state, "leftBlindspotOnnx", False)),
-                bool(safe_get(car_state, "rightBlindspotOem", False) and safe_get(car_state, "rightBlindspotOnnx", False)),
-            ) if safe_get(car_state, "blindspotSplitSourcesValid", False) else (False, False),
+            blindspot_oem=blindspot_oem,
+            blindspot_onnx=blindspot_onnx,
             driver_override=bool(safe_get(car_state, "steeringPressed", False)
                                  or str(safe_get(self._service_data("selfdriveState"), "state", "")) in ("preEnabled", "overriding")),
             egpu_active=getattr(self, "_egpu_active", False),

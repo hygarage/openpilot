@@ -6,6 +6,55 @@ from typing import Literal
 from cluster_config import DEFAULT_LANE_WIDTH_M, WHITE
 
 CruiseDisplayState = Literal["off", "paused", "engaged"]
+
+# Blindspot source colors match the comma onroad screen
+# (openpilot/selfdrive/ui/onroad/model_renderer.py _draw_blind_spot_carrot):
+# OEM only gold, ONNX only blue, both pink. Alpha there is 150/165/190;
+# cluster surfaces apply their own alpha, so only RGB is shared here.
+BSD_OEM_COLOR = (255, 215, 0)
+BSD_ONNX_COLOR = (64, 156, 255)
+BSD_COMBINED_COLOR = (255, 128, 128)
+
+
+def blindspot_source_color(oem: bool, onnx: bool) -> tuple[int, int, int] | None:
+    if oem and onnx:
+        return BSD_COMBINED_COLOR
+    if onnx:
+        return BSD_ONNX_COLOR
+    if oem:
+        return BSD_OEM_COLOR
+    return None
+
+
+def blindspot_source_tuples(
+    split_valid: bool,
+    left_oem: bool,
+    right_oem: bool,
+    left_onnx: bool,
+    right_onnx: bool,
+    left_combined: bool,
+    right_combined: bool,
+) -> tuple[tuple[bool, bool], tuple[bool, bool]]:
+    """Per-side (left, right) OEM/ONNX blindspot sources.
+
+    When the split-source fields are not valid (older carState), the combined
+    left/rightBlindspot value is treated as OEM, matching the comma screen's
+    fallback to the OEM color.
+    """
+    if split_valid:
+        return (bool(left_oem), bool(right_oem)), (bool(left_onnx), bool(right_onnx))
+    return (bool(left_combined), bool(right_combined)), (False, False)
+
+
+def blindspot_side_sources(state: "ClusterUiState", side: int) -> tuple[bool, bool]:
+    """(oem, onnx) for side 0=left, 1=right, with combined-as-OEM fallback."""
+    oem = bool(state.blindspot_oem[side])
+    onnx = bool(state.blindspot_onnx[side])
+    if not oem and not onnx:
+        oem = bool(state.left_blindspot if side == 0 else state.right_blindspot)
+    return oem, onnx
+
+
 GitBranchStatusState = Literal["ok", "pull", "missing", "unknown"]
 
 
@@ -442,7 +491,8 @@ class ClusterUiState:
     disengage_risk: float = 0.0
     hard_brake_predicted: bool = False
     corner_blocked: tuple[bool, bool] = (False, False)
-    blindspot_confirmed: tuple[bool, bool] = (False, False)
+    blindspot_oem: tuple[bool, bool] = (False, False)
+    blindspot_onnx: tuple[bool, bool] = (False, False)
     driver_override: bool = False
     lane_change_available_left: bool | None = None
     lane_change_available_right: bool | None = None
@@ -525,6 +575,14 @@ class ClusterUiState:
     recorded_cutin_active: bool = False
     recorded_cutin_sound: bool = False
     alert: ClusterAlert | None = None
+
+    @property
+    def blindspot_confirmed(self) -> tuple[bool, bool]:
+        """Both sources agree per side; derived from blindspot_oem/onnx."""
+        return (
+            bool(self.blindspot_oem[0] and self.blindspot_onnx[0]),
+            bool(self.blindspot_oem[1] and self.blindspot_onnx[1]),
+        )
 
 
 @dataclass(frozen=True, slots=True)
