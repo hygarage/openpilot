@@ -2,8 +2,8 @@ name: Sync carrot-wip into staria-patch
 
 on:
   schedule:
-    # Every 3 days (day-of-month 1,4,7,...) at 03:00 UTC
-    - cron: '0 3 */3 * *'
+    # Daily at 03:00 UTC
+    - cron: '0 3 * * *'
   workflow_dispatch:
 
 permissions:
