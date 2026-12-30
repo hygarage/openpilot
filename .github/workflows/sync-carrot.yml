@@ -2,7 +2,7 @@ name: Sync carrot-wip into staria-patch
 
 on:
   schedule:
-    - cron: '0 3 * * *'
+    - cron: '0 15 * * *'
   workflow_dispatch:
 
 permissions:
