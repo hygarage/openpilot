@@ -575,6 +575,8 @@ class ClusterUiState:
     recorded_cutin_active: bool = False
     recorded_cutin_sound: bool = False
     alert: ClusterAlert | None = None
+    # Posted limit (None on older senders) and metres remaining, independent of cruise.
+    speed_camera: tuple[int | None, int] | None = None
 
     @property
     def blindspot_confirmed(self) -> tuple[bool, bool]:
